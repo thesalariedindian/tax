@@ -89,7 +89,7 @@ thead th:first-child{text-align:left;padding-left:0}
 .note:empty{display:none}
 .counts{background:var(--ochre);padding:9px 12px;font-size:.89rem;line-height:1.4;margin-top:14px}
 .counts:empty{display:none}
-fieldset{border:0;padding:0;margin:0 0 18px;min-width:0}legend{font-weight:bold;padding:0}
+fieldset{border:0;padding:0;margin:0 0 18px;min-width:0}legend{font-weight:bold;padding:0;float:left;width:100%}legend~*{clear:both}
 .opt{display:flex;gap:12px;align-items:flex-start;font-weight:normal;padding:9px 0;min-height:44px;cursor:pointer}
 .opt .hint{display:block}
 .guess{border:2px dashed var(--mute);padding:14px}
@@ -165,9 +165,9 @@ fieldset{border:0;padding:0;margin:0 0 18px;min-width:0}legend{font-weight:bold;
     <div class="item"><label class="tick"><input type="checkbox" data-p="rent"><span><b>Rent</b><span class="hint">Counts here only if your payslip has HRA, the part of salary meant for rent.</span></span></label>
       <div class="panel" id="p-rent" hidden>
         <div class="f"><label for="rent">Rent you pay<span class="sr">, in rupees a month</span></label><div class="box"><span aria-hidden="true">₹</span><input id="rent" inputmode="decimal" autocomplete="off" aria-describedby="rentN"><span class="per">a month</span></div><p class="note" id="rentN"></p></div>
-        <fieldset><legend>Where is the home?</legend>
-          <label class="opt"><input type="radio" name="city" value="50" checked><span>One of 8 big cities<span class="hint">Mumbai, Delhi, Bengaluru, Hyderabad, Pune, Chennai, Kolkata, Ahmedabad</span></span></label>
-          <label class="opt"><input type="radio" name="city" value="40"><span>Anywhere else</span></label></fieldset>
+        <fieldset id="cityF" aria-describedby="cityN"><legend>Where is the home?</legend><p class="note" id="cityN"></p>
+          <label class="opt"><input type="radio" name="city" value="50"><span>One of 8 big cities<span class="hint">Mumbai, Delhi, Bengaluru, Hyderabad, Pune, Chennai, Kolkata, Ahmedabad</span></span></label>
+          <label class="opt"><input type="radio" name="city" value="40"><span>Anywhere else<span class="hint">Includes Gurugram, Noida, Thane and Navi Mumbai</span></span></label></fieldset>
         <div class="guess"><p class="lab" id="guessT"></p>
           <dl><dt>Basic pay <span class="hint">the fixed core of your salary</span></dt><dd id="gB"></dd><dt>HRA <span class="hint">house rent allowance</span></dt><dd id="gH"></dd></dl>
           <button class="btn alt" type="button" id="own" aria-expanded="false" aria-controls="ownF">I know my payslip numbers</button>
@@ -258,13 +258,16 @@ function typing(e) {
 const tidy = id => { const n = val(id); if (n !== null && !(id === 'salary' && n <= 100)) put(id, n); };
 
 const HOME = $('brand').href; let salary = 0, per = 0, timer;
-const on = id => document.querySelector(`[data-p="${id}"]`).checked, city = () => +document.querySelector('[name=city]:checked').value;
+const on = id => document.querySelector(`[data-p="${id}"]`).checked, city = () => +(document.querySelector('[name=city]:checked')?.value ?? 0);   /* 0 = not picked yet */
 function claims() {
   const v = id => val(id) || 0, m = id => val(id) === null ? undefined : val(id) * 12;
   const health = on('health') ? Math.min(v('health'), CAP.self) + Math.min(v('par'), $('senior').checked ? CAP.senior : CAP.par) : 0;
   const nps = on('nps') ? Math.min(v('nps'), CAP.nps) : 0, edu = on('edu') ? v('edu') : 0;
   return { nps, edu, i: { salary, rent: on('rent') ? v('rent') * 12 : 0, city: city(), c80: on('c80') ? v('c80') : 0, health, loan: on('loan') ? v('loan') : 0, other: nps + edu, basic: m('basic') || undefined, hra: $('nohra').checked ? 0 : m('hra') } };
 }
+
+/* Rent typed but no place picked: the limit is unknown, so rent can't count yet. */
+const noPlace = i => i.rent > 0 && i.hra !== 0 && !i.city;
 
 /* Under a field: what part counts, and "did you mean" when a figure looks like the wrong unit. */
 function odd(id) {
@@ -299,7 +302,7 @@ function draw(ask) {
   $('toClaims').hidden = zero; $('toClaims').textContent = some ? 'Change my claims' : 'Check what I can claim'; $('toClaims').className = some ? 'btn' : 'btn go';
   const blank = Object.entries({ rent: 'rent', c80: '80C', health: 'health insurance', loan: 'home loan interest', nps: 'NPS', edu: 'education loan interest' }).filter(([k]) => on(k) && !val(k) && !(k === 'health' && val('par'))).map(x => x[1]);
   const guessB = !i.basic, guessH = i.hra === undefined;
-  $('after').textContent = zero ? '' : blank.length ? `You ticked ${blank.join(', ')} but left the amount blank, so it isn't counted.` : !some ? 'Nothing to claim? Then this is your answer.' : i.rent && i.hra !== 0 && (guessB || guessH) ? `We guessed your ${guessB && guessH ? 'basic pay and HRA' : guessB ? 'basic pay' : 'HRA'}. Your payslip numbers can change this answer.` : '';
+  $('after').textContent = zero ? '' : blank.length ? `You ticked ${blank.join(', ')} but left the amount blank, so it isn't counted.` : noPlace(i) ? "You didn't say where the home is, so your rent isn't counted." : !some ? 'Nothing to claim? Then this is your answer.' : i.rent && i.hra !== 0 && (guessB || guessH) ? `We guessed your ${guessB && guessH ? 'basic pay and HRA' : guessB ? 'basic pay' : 'HRA'}. Your payslip numbers can change this answer.` : '';
   $('file').textContent = d < 0 ? 'For the old regime, file your return by 31 July 2027.' : 'If you ever want the old regime for this year, file your return by 31 July 2027.';
   const row = (a, b, c, s) => `<tr${s ? ' class="sum"' : ''}><th scope="row">${a}</th><td>${b}</td><td>${c}</td></tr>`, less = n => n ? '−' + inr(n) : '₹0';
   $('work').innerHTML = '<caption class="sr">Tax in each regime, step by step</caption><thead><tr><th scope="col">In a year</th><th scope="col">New</th><th scope="col">Old</th></tr></thead><tbody>' + row('Salary', inr(salary), inr(salary)) + row('Standard deduction', less(RULES.now.std), less(RULES.old.std))
@@ -315,7 +318,8 @@ function draw(ask) {
   $('gB').textContent = inr(b / 12) + ' a month. ' + (guessB ? 'Our guess: half your salary.' : 'Your number.');
   $('gH').textContent = $('nohra').checked ? 'None.' : inr(h / 12) + ' a month. ' + (guessH ? 'Our guess: half your basic pay.' : 'Your number.');
   $('hraF').hidden = $('nohra').checked;
-  $('rentC').textContent = !i.rent ? '' : i.hra === 0 ? "Without HRA, this checker can't count your rent." : r.hra ? `${inr(r.hra)} a year counts.` : 'None of this counts. Your rent has to be more than a tenth of your basic pay.';
+  $('cityN').textContent = noPlace(i) ? 'Pick one. It changes how much of your rent counts.' : ''; if (!noPlace(i)) $('cityF').classList.remove('ask');
+  $('rentC').textContent = !i.rent || noPlace(i) ? '' : i.hra === 0 ? "Without HRA, this checker can't count your rent." : r.hra ? `${inr(r.hra)} a year counts.` : 'None of this counts. Your rent has to be more than a tenth of your basic pay.';
   notes(ask); clearTimeout(timer);
   if (!ask) timer = setTimeout(() => { notes(true); if (!$('claims').hidden) $('live').textContent = $('barV').textContent + '. ' + $('barP').textContent; }, 1000);
 }
@@ -363,7 +367,10 @@ $('own').addEventListener('click', () => { const o = $('ownF').hidden; $('ownF')
 $('form').addEventListener('submit', submit);
 $('change').addEventListener('click', () => { view('start'); $('salary').focus(); });
 $('toClaims').addEventListener('click', () => view('claims'));
-$('done').addEventListener('click', () => view('result'));
+$('done').addEventListener('click', () => {
+  if (!noPlace(claims().i)) return view('result');
+  $('cityF').classList.add('ask'); $('cityF').scrollIntoView({ block: 'center' }); document.querySelector('[name=city]').focus({ preventScroll: true });
+});
 $('share').addEventListener('click', async () => {
   const u = location.href.split(/[?#]/)[0];
   try { if (navigator.share) await navigator.share({ title: 'Old or new tax regime?', text: 'Old or new tax regime? Type your salary and see.', url: u }); else { await navigator.clipboard.writeText(u); $('shareN').textContent = 'Link copied.'; } }
